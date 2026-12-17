@@ -18,18 +18,59 @@
     <textarea id="message" rows="4"></textarea>
     <button type="submit">Разобрать заявку</button>
   </form>
-  <pre id="result" aria-live="polite"></pre>
+  <p id="status" role="status"></p>
+  <section id="result" hidden>
+    <p>Тема: <strong id="topic"></strong></p>
+    <h2>Черновик ответа</h2>
+    <pre id="draft"></pre>
+  </section>
   <script type="module">
+    const TOPIC_LABELS = { delivery: "Доставка", pricing: "Цены", other: "Другое" };
     const form = document.querySelector("form");
+    const message = document.querySelector("#message");
+    const button = document.querySelector("button");
+    const status = document.querySelector("#status");
     const result = document.querySelector("#result");
-    form.addEventListener("submit", async (event) => {
-      event.preventDefault();
+    const topic = document.querySelector("#topic");
+    const draft = document.querySelector("#draft");
+
+    function show(statusText, data) {
+      status.textContent = statusText;
+      topic.textContent = data ? TOPIC_LABELS[data.topic] : "";
+      draft.textContent = data ? data.draft : "";
+      result.hidden = !data;
+    }
+
+    async function requestTriage(text) {
       const reply = await fetch("/api/triage", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: document.querySelector("#message").value }),
+        body: JSON.stringify({ text }),
       });
-      result.textContent = JSON.stringify(await reply.json(), null, 2);
+      return reply.json();
+    }
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      // Старый черновик убираем сразу, чтобы он не остался рядом с новой заявкой.
+      show("Разбираем заявку…");
+      button.disabled = true;
+      try {
+        const data = await requestTriage(message.value);
+        if (data.status === "ready") {
+          show("Черновик готов. Проверьте его перед отправкой клиенту.", data);
+        } else if (data.status === "manual_review") {
+          show("Не удалось подготовить черновик. Разберите заявку вручную.");
+        } else if (data.status === "invalid_input") {
+          show("Введите текст заявки.");
+        } else {
+          show("Ошибка сервера. Разберите заявку вручную.");
+        }
+      } catch {
+        show("Нет связи с сервером. Попробуйте ещё раз или разберите заявку вручную.");
+      } finally {
+        button.disabled = false;
+      }
     });
   </script>
 </body>
